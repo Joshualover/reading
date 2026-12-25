@@ -55,6 +55,10 @@ function normalizeSafeProgress(unit, rawValue, total) {
   }
 }
 
+function isBlankInput(val) {
+  return val === undefined || val === null || (typeof val === "string" && val.trim() === "");
+}
+
 function isValidIsoString(val) {
   return typeof val === "string" && val.length > 0 && !Number.isNaN(Date.parse(val));
 }
@@ -118,6 +122,12 @@ function sanitizeImportedData(payload) {
         : isValidIsoString(raw.lastRecordedAt)
           ? raw.lastRecordedAt
           : updatedAt;
+    const startedAt =
+      raw.startedAt === null || raw.startedAt === undefined
+        ? null
+        : isValidIsoString(raw.startedAt)
+          ? raw.startedAt
+          : null;
     const completedAt =
       raw.completedAt === null || raw.completedAt === undefined
         ? null
@@ -128,26 +138,36 @@ function sanitizeImportedData(payload) {
     if (raw.logs !== undefined && !Array.isArray(raw.logs)) {
       throw new ValidationError(`《${title}》阅读足迹列表格式无效`);
     }
-    const logs = (raw.logs || []).map((log, logIdx) => {
-      if (!log || typeof log !== "object") {
-        throw new ValidationError(`《${title}》第 ${logIdx + 1} 条阅读足迹无效`);
-      }
-      const fromValue = normalizeSafeProgress(unit, log.fromValue ?? 0, total);
-      const toValue = normalizeSafeProgress(unit, log.toValue ?? 0, total);
-      const delta = roundUnitValue(unit, toValue - fromValue);
-      if (!isValidIsoString(log.recordedAt)) {
-        throw new ValidationError(`《${title}》第 ${logIdx + 1} 条阅读足迹缺少有效时间`);
-      }
-      return {
-        id: typeof log.id === "string" && log.id.trim() ? log.id.trim() : crypto.randomUUID(),
-        fromValue,
-        toValue,
-        delta,
-        percentSnapshot: computePercent(toValue, total),
-        note: typeof log.note === "string" ? log.note.trim() : "",
-        recordedAt: log.recordedAt,
-      };
-    });
+    const logs = (raw.logs || [])
+      .map((log, logIdx) => {
+        if (!log || typeof log !== "object") {
+          throw new ValidationError(`《${title}》第 ${logIdx + 1} 条阅读足迹无效`);
+        }
+        const logUnit = log.unit !== undefined ? log.unit : unit;
+        if (!UNITS.includes(logUnit)) {
+          throw new ValidationError(`《${title}》第 ${logIdx + 1} 条阅读足迹单位无效`);
+        }
+        const logTotal =
+          logUnit === "percent" ? 100 : validateTotal(logUnit, log.total !== undefined ? log.total : total);
+        const fromValue = normalizeSafeProgress(logUnit, log.fromValue ?? 0, logTotal);
+        const toValue = normalizeSafeProgress(logUnit, log.toValue ?? 0, logTotal);
+        const delta = roundUnitValue(logUnit, toValue - fromValue);
+        if (!isValidIsoString(log.recordedAt)) {
+          throw new ValidationError(`《${title}》第 ${logIdx + 1} 条阅读足迹缺少有效时间`);
+        }
+        return {
+          id: typeof log.id === "string" && log.id.trim() ? log.id.trim() : crypto.randomUUID(),
+          unit: logUnit,
+          total: logTotal,
+          fromValue,
+          toValue,
+          delta,
+          percentSnapshot: computePercent(toValue, logTotal),
+          note: typeof log.note === "string" ? log.note.trim() : "",
+          recordedAt: log.recordedAt,
+        };
+      })
+      .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
 
     return {
       id,
@@ -159,6 +179,7 @@ function sanitizeImportedData(payload) {
       current,
       status,
       createdAt,
+      startedAt,
       updatedAt,
       lastRecordedAt,
       completedAt,
@@ -232,8 +253,7 @@ export function createStore(filePath) {
           throw new ValidationError(`不支持的计量单位: ${unit}`);
         }
         const total = validateTotal(unit, input?.total);
-        const hasInitialCurrent =
-          input?.current !== undefined && input?.current !== null && input?.current !== "";
+        const hasInitialCurrent = !isBlankInput(input?.current);
         let current = hasInitialCurrent ? normalizeSafeProgress(unit, input.current, total) : 0;
         const note = typeof input?.note === "string" ? input.note.trim() : "";
 
@@ -256,6 +276,8 @@ export function createStore(filePath) {
         if (current > 0 || note) {
           logs.push({
             id: crypto.randomUUID(),
+            unit,
+            total,
             fromValue: 0,
             toValue: current,
             delta: current,
@@ -275,6 +297,7 @@ export function createStore(filePath) {
           current,
           status,
           createdAt: nowIso,
+          startedAt: status === "reading" ? nowIso : null,
           updatedAt: nowIso,
           lastRecordedAt: logs.length > 0 ? nowIso : null,
           completedAt: status === "completed" ? nowIso : null,
@@ -326,6 +349,13 @@ export function createStore(filePath) {
           nextTotal = book.total;
         }
 
+        if (nextUnit !== book.unit || nextTotal !== book.total) {
+          for (const log of book.logs || []) {
+            if (!log.unit) log.unit = book.unit;
+            if (!log.total) log.total = book.total;
+          }
+        }
+
         if (nextUnit !== book.unit) {
           const ratio = book.total > 0 ? book.current / book.total : 0;
           const converted =
@@ -340,6 +370,7 @@ export function createStore(filePath) {
         book.unit = nextUnit;
         book.total = nextTotal;
 
+        const prevStatus = book.status;
         if (patch?.status !== undefined) {
           if (!STATUSES.includes(patch.status)) {
             throw new ValidationError(`不支持的阅读状态: ${patch.status}`);
@@ -350,6 +381,9 @@ export function createStore(filePath) {
             book.completedAt = book.completedAt || nowIso;
           } else {
             book.completedAt = null;
+            if (patch.status === "reading" && prevStatus === "want" && !book.lastRecordedAt) {
+              book.startedAt = nowIso;
+            }
           }
         } else if (book.current >= book.total && book.status === "reading") {
           book.status = "completed";
@@ -376,7 +410,7 @@ export function createStore(filePath) {
 
         if (input?.markCompleted === true) {
           toValue = book.total;
-        } else if (input?.delta !== undefined && input?.delta !== null && input?.delta !== "") {
+        } else if (!isBlankInput(input?.delta)) {
           const deltaNum = Number(input.delta);
           if (!Number.isFinite(deltaNum)) {
             throw new ValidationError("进度增量必须为有效数字");
@@ -386,7 +420,7 @@ export function createStore(filePath) {
           }
           const clamped = Math.min(book.total, Math.max(0, roundUnitValue(book.unit, fromValue + deltaNum)));
           toValue = normalizeSafeProgress(book.unit, clamped, book.total);
-        } else if (input?.current !== undefined && input?.current !== null && input?.current !== "") {
+        } else if (!isBlankInput(input?.current)) {
           toValue = normalizeSafeProgress(book.unit, input.current, book.total);
         } else if (note) {
           toValue = fromValue;
@@ -414,6 +448,8 @@ export function createStore(filePath) {
 
         const logEntry = {
           id: crypto.randomUUID(),
+          unit: book.unit,
+          total: book.total,
           fromValue,
           toValue,
           delta,

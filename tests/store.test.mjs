@@ -103,3 +103,57 @@ test("importData rejects malformed backup without overwriting existing disk file
   const reimported = await store.importData(exported);
   assert.equal(reimported.books[0].title, "天路历程（修订版）");
 });
+
+test("updateBook snapshots historical log unit/total so export->import succeeds after unit or total changes", async () => {
+  const { store } = await makeTempStore();
+  const pageBook = await store.addBook({ title: "圣洁", unit: "page", total: 240, current: 150 });
+  const switchedToPct = await store.updateBook(pageBook.id, { unit: "percent" });
+  assert.equal(switchedToPct.logs[0].unit, "page");
+  assert.equal(switchedToPct.logs[0].total, 240);
+
+  const pctBook = await store.addBook({ title: "返璞归真", unit: "percent", current: 42.5 });
+  await store.updateBook(pctBook.id, { unit: "chapter", total: 12 });
+
+  const shrinkBook = await store.addBook({ title: "天路历程", unit: "page", total: 240, current: 180 });
+  await store.updateBook(shrinkBook.id, { total: 120 });
+
+  const snapshot = await store.getData();
+  const roundTripped = await store.importData(snapshot);
+  assert.equal(roundTripped.books.length, 3);
+});
+
+test("importData sorts chronological logs newest-first and updateBook sets startedAt on want->reading", async () => {
+  const { store } = await makeTempStore();
+  const imported = await store.importData({
+    version: 1,
+    books: [
+      {
+        id: "b1",
+        title: "祷告的操练",
+        unit: "chapter",
+        total: 12,
+        current: 5,
+        status: "reading",
+        createdAt: "2026-12-18T08:00:00.000Z",
+        updatedAt: "2026-12-24T08:00:00.000Z",
+        lastRecordedAt: "2026-12-24T08:00:00.000Z",
+        logs: [
+          { id: "old", fromValue: 0, toValue: 2, delta: 2, note: "旧记录", recordedAt: "2026-12-20T08:00:00.000Z" },
+          { id: "new", fromValue: 2, toValue: 5, delta: 3, note: "最新记录", recordedAt: "2026-12-24T08:00:00.000Z" },
+        ],
+      },
+    ],
+  });
+  assert.equal(imported.books[0].logs[0].id, "new");
+
+  const wish = await store.addBook({ title: "认识神", unit: "chapter", total: 22, current: 0 }, "2026-12-10T08:00:00.000Z");
+  const started = await store.updateBook(wish.id, { status: "reading" }, "2026-12-25T08:00:00.000Z");
+  assert.equal(started.startedAt, "2026-12-25T08:00:00.000Z");
+
+  // Whitespace current with a note keeps current instead of coercing to 0
+  const progressed = await store.recordProgress(wish.id, { current: 8 }, "2026-12-25T08:30:00.000Z");
+  const noteOnly = await store.recordProgress(wish.id, { current: "   ", note: "第八章亮光" }, "2026-12-25T09:00:00.000Z");
+  assert.equal(noteOnly.current, 8);
+  await assert.rejects(() => store.recordProgress(wish.id, { current: "   " }), ValidationError);
+});
+

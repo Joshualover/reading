@@ -11,7 +11,13 @@ export function normalizeProgress(unit, value, total) {
   if (unit !== "percent" && !Number.isInteger(total)) {
     throw new RangeError("总页数或总章数必须为正整数");
   }
-  if (value === "" || value === null || value === undefined || typeof value === "boolean") {
+  if (
+    value === "" ||
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
     throw new RangeError("进度数值不能为空");
   }
   const num = Number(value);
@@ -73,7 +79,7 @@ export function getReminderState(book, reminderDays = 3, nowDate = new Date(), t
   if (!book || book.status !== "reading") {
     return { kind: "none", days: 0, label: "" };
   }
-  const baseIso = book.lastRecordedAt || book.createdAt || book.updatedAt;
+  const baseIso = book.lastRecordedAt || book.startedAt || book.createdAt || book.updatedAt;
   if (!baseIso) {
     return { kind: "none", days: 0, label: "" };
   }

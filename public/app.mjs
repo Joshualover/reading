@@ -9,6 +9,8 @@ import {
   PRESET_CATEGORIES,
   STATUS_LABELS,
   UNIT_LABELS,
+  buildBookPatch,
+  buildProgressPayload,
   filterAndSortBooks,
   formatDateTime,
   formatFootprintDelta,
@@ -315,11 +317,7 @@ function renderBookList(visibleBooks) {
 
       inlineForm.addEventListener("submit", (e) => {
         e.preventDefault();
-        handleQuickProgress(
-          book,
-          { current: Number(numInput.value), note: noteInput.value },
-          saveBtn
-        );
+        handleQuickProgress(book, buildProgressPayload(numInput.value, noteInput.value), saveBtn);
       });
 
       inlineForm.append(numInput, noteInput, saveBtn);
@@ -453,7 +451,7 @@ function renderDetailPane() {
 
   checkinForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleQuickProgress(book, { current: Number(numInput.value), note: noteInput.value }, submitBtn);
+    handleQuickProgress(book, buildProgressPayload(numInput.value, noteInput.value), submitBtn);
   });
   card.appendChild(checkinForm);
 
@@ -610,14 +608,15 @@ els.form.addEventListener("submit", async (e) => {
 
   try {
     if (state.editingBookId) {
-      const patch = {
+      const originalBook = state.books.find((b) => b.id === state.editingBookId);
+      const patch = buildBookPatch(originalBook, {
         title: els.fTitle.value,
         author: els.fAuthor.value,
         category: els.fCategory.value,
         unit,
-        ...(unit !== "percent" ? { total: Number(els.fTotal.value) } : {}),
+        total: els.fTotal.value,
         status: els.fStatus.value,
-      };
+      });
       const { book } = await apiRequest(`/api/books/${encodeURIComponent(state.editingBookId)}`, {
         method: "PATCH",
         body: JSON.stringify(patch),

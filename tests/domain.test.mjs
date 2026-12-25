@@ -99,3 +99,23 @@ test("normalizeProgress, formatProgressText, getQuickSteps, and computeSummarySt
   assert.equal(summary.completedCount, 1);
   assert.equal(summary.weeklyLogsCount, 1);
 });
+
+test("normalizeProgress rejects whitespace-only string instead of coercing to 0", () => {
+  assert.throws(() => normalizeProgress("page", "   ", 240), RangeError);
+});
+
+test("getReminderState uses startedAt before createdAt when a wishlist book starts reading", () => {
+  const now = new Date("2026-12-25T04:00:00.000Z");
+  const newlyStarted = {
+    status: "reading",
+    createdAt: "2026-12-10T04:00:00.000Z",
+    startedAt: "2026-12-25T02:00:00.000Z",
+    lastRecordedAt: null,
+  };
+  assert.deepEqual(getReminderState(newlyStarted, 3, now, "Asia/Shanghai"), {
+    kind: "today",
+    days: 0,
+    label: "今日已记",
+  });
+});
+

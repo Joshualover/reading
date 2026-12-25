@@ -57,12 +57,37 @@ function formatUnitDelta(unit, delta) {
   return `${sign}${delta} 章`;
 }
 
-export function formatFootprintDelta(unit, log) {
+export function formatFootprintDelta(bookUnit, log) {
+  const effectiveUnit = log?.unit || bookUnit;
   const { fromValue, toValue, delta } = log;
   if (delta === 0) {
-    return `${formatUnitValue(unit, toValue)} · 批注`;
+    return `${formatUnitValue(effectiveUnit, toValue)} · 批注`;
   }
-  return `${formatUnitValue(unit, fromValue)} → ${formatUnitValue(unit, toValue)} (${formatUnitDelta(unit, delta)})`;
+  return `${formatUnitValue(effectiveUnit, fromValue)} → ${formatUnitValue(effectiveUnit, toValue)} (${formatUnitDelta(effectiveUnit, delta)})`;
+}
+
+export function buildProgressPayload(rawCurrent, rawNote) {
+  const trimmedCurrent = String(rawCurrent ?? "").trim();
+  const payload = { note: String(rawNote ?? "") };
+  if (trimmedCurrent !== "") {
+    payload.current = Number(trimmedCurrent);
+  }
+  return payload;
+}
+
+export function buildBookPatch(originalBook, formValues) {
+  const unit = formValues.unit;
+  const patch = {
+    title: formValues.title,
+    author: formValues.author,
+    category: formValues.category,
+    unit,
+    ...(unit !== "percent" ? { total: Number(formValues.total) } : {}),
+  };
+  if (formValues.status && formValues.status !== originalBook?.status) {
+    patch.status = formValues.status;
+  }
+  return patch;
 }
 
 export function formatQuickStepLabel(unit, step) {
