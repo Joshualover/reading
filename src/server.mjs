@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -18,13 +19,45 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
 };
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...extraHeaders,
   });
   res.end(body);
+}
+
+const SESSION_COOKIE_NAME = "reading_session";
+const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
+
+function safeEqualStrings(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") {
+    return false;
+  }
+  const digestA = crypto.createHash("sha256").update(a, "utf8").digest();
+  const digestB = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function deriveSessionToken(passcode) {
+  return crypto.createHmac("sha256", "reading-tracker-session-v1").update(passcode, "utf8").digest("hex");
+}
+
+function parseCookieValue(cookieHeader, targetName) {
+  if (typeof cookieHeader !== "string" || !cookieHeader) {
+    return "";
+  }
+  for (const part of cookieHeader.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const name = part.slice(0, eqIdx).trim();
+    if (name === targetName) {
+      return part.slice(eqIdx + 1).trim();
+    }
+  }
+  return "";
 }
 
 class PayloadTooLargeError extends Error {
@@ -55,8 +88,26 @@ async function readJsonBody(req) {
   }
 }
 
-export function createAppServer({ store, publicDir }) {
+export function createAppServer({ store, publicDir, passcode = "" }) {
   const resolvedPublicDir = path.resolve(publicDir);
+  const configuredPasscode = typeof passcode === "string" ? passcode.trim() : "";
+  const authRequired = configuredPasscode.length > 0;
+  const expectedSessionToken = authRequired ? deriveSessionToken(configuredPasscode) : "";
+
+  function isAuthorized(req) {
+    if (!authRequired) {
+      return true;
+    }
+    const headerPasscode = req.headers["x-access-passcode"];
+    if (typeof headerPasscode === "string" && safeEqualStrings(headerPasscode, configuredPasscode)) {
+      return true;
+    }
+    const cookieToken = parseCookieValue(req.headers.cookie, SESSION_COOKIE_NAME);
+    if (cookieToken && safeEqualStrings(cookieToken, expectedSessionToken)) {
+      return true;
+    }
+    return false;
+  }
 
   return http.createServer(async (req, res) => {
     try {
@@ -72,6 +123,32 @@ export function createAppServer({ store, publicDir }) {
 
       // --- REST API ---
       if (pathname.startsWith("/api/")) {
+        if (method === "GET" && pathname === "/api/health") {
+          return sendJson(res, 200, { status: "ok", authRequired });
+        }
+
+        if (method === "POST" && pathname === "/api/auth") {
+          const body = await readJsonBody(req);
+          if (!authRequired) {
+            return sendJson(res, 200, { ok: true, authRequired: false });
+          }
+          const candidate = typeof body?.passcode === "string" ? body.passcode : "";
+          if (!candidate || !safeEqualStrings(candidate, configuredPasscode)) {
+            return sendJson(res, 401, { error: "访问口令不正确", authRequired: true });
+          }
+          const cookieValue = `${SESSION_COOKIE_NAME}=${expectedSessionToken}; HttpOnly; Path=/; Max-Age=${SESSION_MAX_AGE_SEC}; SameSite=Lax`;
+          return sendJson(
+            res,
+            200,
+            { ok: true, authRequired: true },
+            { "Set-Cookie": cookieValue }
+          );
+        }
+
+        if (!isAuthorized(req)) {
+          return sendJson(res, 401, { error: "请输入访问口令", authRequired: true });
+        }
+
         if (method === "GET" && pathname === "/api/data") {
           const data = await store.getData();
           return sendJson(res, 200, data);
@@ -165,12 +242,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const projectRoot = path.resolve(__dirname, "..");
   const dataPath = process.env.DATA_PATH || path.join(projectRoot, "data", "reading-data.json");
   const publicDir = path.join(projectRoot, "public");
-  const port = Number(process.env.PORT) || 3210;
+  const port =
+    process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3210;
   const host = process.env.HOST || "127.0.0.1";
+  const passcode = process.env.ACCESS_PASSCODE || "";
   const shouldOpen = process.argv.includes("--open");
 
   const store = createStore(dataPath);
-  const server = createAppServer({ store, publicDir });
+  const server = createAppServer({ store, publicDir, passcode });
+
+  const shutdown = (signal) => {
+    console.log(`\n收到 ${signal}，正在安全关闭阅读手账服务...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 
   server.on("error", (err) => {
     if (err.code === "EADDRINUSE") {

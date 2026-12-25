@@ -6,14 +6,14 @@ import path from "node:path";
 import { createStore } from "../src/store.mjs";
 import { createAppServer } from "../src/server.mjs";
 
-async function startTestServer() {
+async function startTestServer(options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reading-srv-"));
   const publicDir = path.join(dir, "public");
   await fs.mkdir(publicDir);
   await fs.writeFile(path.join(publicDir, "index.html"), "<!doctype html><title>Reading</title>");
   await fs.writeFile(path.join(dir, "secret.txt"), "top-secret");
   const store = createStore(path.join(dir, "reading-data.json"));
-  const server = createAppServer({ store, publicDir });
+  const server = createAppServer({ store, publicDir, passcode: options.passcode || "" });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   return { baseUrl: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
@@ -126,4 +126,71 @@ test("REST API lifecycle: create, patch, progress, delete log, delete book, impo
     body: JSON.stringify({ title: "测试", unit: "percent", cover: "data:image/svg+xml;base64,PHN2Zz4=" }),
   });
   assert.equal(unsafeCoverRes.status, 400);
+
+  // Public health endpoint reports authRequired: false when no passcode is configured
+  const openHealth = await fetch(`${srv.baseUrl}/api/health`);
+  assert.equal(openHealth.status, 200);
+  assert.deepEqual(await openHealth.json(), { status: "ok", authRequired: false });
+});
+
+test("optional ACCESS_PASSCODE protects API routes while keeping /api/health and static files public", async (t) => {
+  const srv = await startTestServer({ passcode: "quiet-study-2026" });
+  t.after(() => srv.close());
+
+  // Health check stays 200 OK for Docker HEALTHCHECK
+  const healthRes = await fetch(`${srv.baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  assert.deepEqual(await healthRes.json(), { status: "ok", authRequired: true });
+
+  // Static page remains accessible so login modal can render
+  const indexRes = await fetch(`${srv.baseUrl}/`);
+  assert.equal(indexRes.status, 200);
+
+  // Unauthenticated API read & write return 401
+  const unauthGet = await fetch(`${srv.baseUrl}/api/data`);
+  assert.equal(unauthGet.status, 401);
+  assert.equal((await unauthGet.json()).authRequired, true);
+
+  const unauthPost = await fetch(`${srv.baseUrl}/api/books`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "未授权写入", unit: "percent" }),
+  });
+  assert.equal(unauthPost.status, 401);
+
+  // Wrong passcodes of different lengths or Unicode return 401 cleanly (no timingSafeEqual RangeError 500)
+  for (const wrong of ["", "short", "a-much-longer-incorrect-passcode-value", "中文错误口令"]) {
+    const badAuth = await fetch(`${srv.baseUrl}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode: wrong }),
+    });
+    assert.equal(badAuth.status, 401);
+  }
+
+  // Correct passcode issues HttpOnly HMAC cookie without leaking raw passcode
+  const okAuth = await fetch(`${srv.baseUrl}/api/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ passcode: "quiet-study-2026" }),
+  });
+  assert.equal(okAuth.status, 200);
+  const setCookie = okAuth.headers.get("set-cookie") || "";
+  assert.match(setCookie, /reading_session=[0-9a-f]{64}/);
+  assert.match(setCookie, /HttpOnly/);
+  assert.equal(setCookie.includes("quiet-study-2026"), false);
+
+  const cookiePair = setCookie.split(";")[0];
+
+  // Cookie unlocks API read & write
+  const authedGet = await fetch(`${srv.baseUrl}/api/data`, {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(authedGet.status, 200);
+
+  // Header X-Access-Passcode also works for scripts/automation
+  const headerGet = await fetch(`${srv.baseUrl}/api/data`, {
+    headers: { "X-Access-Passcode": "quiet-study-2026" },
+  });
+  assert.equal(headerGet.status, 200);
 });
