@@ -185,5 +185,15 @@ test("store persists, updates, clears, imports, and backfills book cover while r
   await fs.writeFile(filePath, JSON.stringify(raw));
   const reloaded = await store.getData();
   assert.equal(reloaded.books[0].cover, "");
+
+  // importData validates cover and rejects unsafe cover without overwriting
+  await assert.rejects(
+    () =>
+      store.importData({
+        version: 1,
+        books: [{ id: "bad", title: "坏封面", unit: "percent", total: 100, current: 0, status: "want", cover: "javascript:evil()" }],
+      }),
+    ValidationError
+  );
 });
 

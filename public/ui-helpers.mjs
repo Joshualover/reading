@@ -113,6 +113,44 @@ export function computeCoverDimensions(srcWidth, srcHeight, maxWidth = 280, maxH
   };
 }
 
+export function shouldHandleCoverPaste({ dialogOpen, itemTypes = [], activeTagName = "", isDropzoneFocused = false }) {
+  if (!dialogOpen) return false;
+  const hasImage = itemTypes.some((t) => typeof t === "string" && t.startsWith("image/"));
+  if (!hasImage) return false;
+  if (isDropzoneFocused) return true;
+  const isTextInput = activeTagName === "INPUT" || activeTagName === "TEXTAREA";
+  const hasText = itemTypes.some((t) => t === "text/plain");
+  if (isTextInput && hasText) return false;
+  return true;
+}
+
+export function createCoverTaskGuard() {
+  let token = 0;
+  let active = false;
+  return {
+    begin() {
+      token += 1;
+      active = true;
+      return token;
+    },
+    isCurrent(candidate) {
+      return active && candidate === token;
+    },
+    finish(candidate) {
+      if (candidate === token) {
+        active = false;
+      }
+    },
+    invalidate() {
+      token += 1;
+      active = false;
+    },
+    isBusy() {
+      return active;
+    },
+  };
+}
+
 export function formatQuickStepLabel(unit, step) {
   if (unit === "percent") return `+${step}%`;
   if (unit === "page") return `+${step} 页`;

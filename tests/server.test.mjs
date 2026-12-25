@@ -116,4 +116,14 @@ test("REST API lifecycle: create, patch, progress, delete log, delete book, impo
     body: JSON.stringify({ version: 1, settings: { reminderDays: 3 }, books: multiBooks }),
   });
   assert.equal(largeImportRes.status, 200);
+  const afterLargeImport = await (await fetch(`${srv.baseUrl}/api/data`)).json();
+  assert.equal(afterLargeImport.books[0].cover, sampleCover);
+
+  // Unsafe cover over HTTP returns 400
+  const unsafeCoverRes = await fetch(`${srv.baseUrl}/api/books`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "测试", unit: "percent", cover: "data:image/svg+xml;base64,PHN2Zz4=" }),
+  });
+  assert.equal(unsafeCoverRes.status, 400);
 });

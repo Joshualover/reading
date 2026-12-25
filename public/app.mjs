@@ -14,12 +14,16 @@ import {
   buildBookPatch,
   buildProgressPayload,
   computeCoverDimensions,
+  createCoverTaskGuard,
   filterAndSortBooks,
   formatDateTime,
   formatFootprintDelta,
   formatQuickStepLabel,
   getCoverFallbackText,
+  shouldHandleCoverPaste,
 } from "./ui-helpers.mjs";
+
+const coverTaskGuard = createCoverTaskGuard();
 
 const state = {
   books: [],
@@ -48,6 +52,7 @@ const els = {
   dialogError: document.getElementById("dialog-error"),
   btnDialogClose: document.getElementById("btn-dialog-close"),
   btnDialogCancel: document.getElementById("btn-dialog-cancel"),
+  btnDialogSubmit: document.getElementById("btn-dialog-submit"),
   fTitle: document.getElementById("f-title"),
   fAuthor: document.getElementById("f-author"),
   fCategory: document.getElementById("f-category"),
@@ -126,6 +131,7 @@ function populateBookCoverElement(container, title, coverSrc) {
   img.alt = title ? `${title} 封面` : "书籍封面";
   img.loading = "lazy";
   img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
   img.addEventListener("error", renderFallback, { once: true });
   img.src = safeSrc;
   container.appendChild(img);
@@ -637,23 +643,45 @@ function syncDialogCoverPreview() {
   }
 }
 
+function syncCoverBusyState() {
+  const busy = coverTaskGuard.isBusy();
+  els.btnDialogSubmit.disabled = busy;
+  els.btnDialogSubmit.textContent = busy ? "正在处理封面…" : "保存书籍";
+}
+
+function invalidatePendingCoverTask() {
+  coverTaskGuard.invalidate();
+  syncCoverBusyState();
+}
+
 async function applyCoverImageFile(file, sourceLabel = "已选入并压缩封面图片") {
   if (!file || !file.type.startsWith("image/")) {
     showToast("请选择有效的图片文件");
     return;
   }
+  const token = coverTaskGuard.begin();
+  syncCoverBusyState();
   try {
     const compressed = await compressImageBlobToDataUrl(file);
+    if (!coverTaskGuard.isCurrent(token) || !els.dialog.open) {
+      return;
+    }
     state.dialogCover = compressed;
     els.fCoverUrl.value = "";
     syncDialogCoverPreview();
     showToast(sourceLabel);
   } catch (err) {
-    showToast(err.message || "封面处理失败");
+    if (coverTaskGuard.isCurrent(token) && els.dialog.open) {
+      showToast(err.message || "封面处理失败");
+    }
+  } finally {
+    coverTaskGuard.finish(token);
+    syncCoverBusyState();
   }
 }
 
 function openAddDialog() {
+  invalidatePendingCoverTask();
   state.editingBookId = null;
   state.dialogCover = "";
   els.dialogTitle.textContent = "添加书籍";
@@ -672,6 +700,7 @@ function openAddDialog() {
 }
 
 function openEditDialog(book) {
+  invalidatePendingCoverTask();
   state.editingBookId = book.id;
   state.dialogCover = book.cover || "";
   els.dialogTitle.textContent = "编辑书籍信息";
@@ -716,12 +745,16 @@ els.form.querySelectorAll('input[name="unit"]').forEach((radio) => {
 els.btnAddBook.addEventListener("click", openAddDialog);
 els.btnDialogClose.addEventListener("click", () => els.dialog.close());
 els.btnDialogCancel.addEventListener("click", () => els.dialog.close());
+els.dialog.addEventListener("close", () => invalidatePendingCoverTask());
 
 els.fTitle.addEventListener("input", () => {
   if (!state.dialogCover) syncDialogCoverPreview();
 });
 
-els.coverDropzone.addEventListener("click", () => els.fCoverFile.click());
+els.coverDropzone.addEventListener("click", (e) => {
+  if (e.target === els.fCoverFile) return;
+  els.fCoverFile.click();
+});
 els.coverDropzone.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
@@ -739,8 +772,10 @@ els.coverDropzone.addEventListener("dragover", (e) => {
   e.preventDefault();
   els.coverDropzone.classList.add("dragover");
 });
-els.coverDropzone.addEventListener("dragleave", () => {
-  els.coverDropzone.classList.remove("dragover");
+els.coverDropzone.addEventListener("dragleave", (e) => {
+  if (!els.coverDropzone.contains(e.relatedTarget)) {
+    els.coverDropzone.classList.remove("dragover");
+  }
 });
 els.coverDropzone.addEventListener("drop", (e) => {
   e.preventDefault();
@@ -749,27 +784,40 @@ els.coverDropzone.addEventListener("drop", (e) => {
   if (file) applyCoverImageFile(file, "已拖入并压缩封面图片");
 });
 
-els.dialog.addEventListener("paste", (e) => {
+document.addEventListener("paste", (e) => {
   const items = Array.from(e.clipboardData?.items || []);
+  const itemTypes = items.map((item) => item.type);
+  const activeEl = document.activeElement;
+  if (
+    !shouldHandleCoverPaste({
+      dialogOpen: els.dialog.open,
+      itemTypes,
+      activeTagName: activeEl?.tagName || "",
+      isDropzoneFocused: activeEl === els.coverDropzone,
+    })
+  ) {
+    return;
+  }
   const imgItem = items.find((item) => item.type.startsWith("image/"));
-  if (!imgItem) return;
-  const file = imgItem.getAsFile();
+  const file = imgItem?.getAsFile();
   if (!file) return;
   e.preventDefault();
   applyCoverImageFile(file, "已从剪贴板粘贴封面图片");
 });
 
 els.fCoverUrl.addEventListener("input", () => {
+  invalidatePendingCoverTask();
   const urlVal = els.fCoverUrl.value.trim();
   if (urlVal) {
     state.dialogCover = urlVal;
-  } else if (!state.dialogCover.startsWith("data:image/")) {
+  } else if (!/^data:image\//i.test(state.dialogCover)) {
     state.dialogCover = "";
   }
   syncDialogCoverPreview();
 });
 
 els.btnClearCover.addEventListener("click", () => {
+  invalidatePendingCoverTask();
   state.dialogCover = "";
   els.fCoverUrl.value = "";
   els.fCoverFile.value = "";
@@ -778,6 +826,7 @@ els.btnClearCover.addEventListener("click", () => {
 
 els.form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (coverTaskGuard.isBusy()) return;
   els.dialogError.hidden = true;
   const unit = getSelectedDialogUnit();
 

@@ -9,8 +9,13 @@ import {
   buildBookPatch,
   getCoverFallbackText,
   computeCoverDimensions,
+  shouldHandleCoverPaste,
+  createCoverTaskGuard,
   escapeHtml,
 } from "../public/ui-helpers.mjs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 test("filterAndSortBooks filters by status and search query across title, author, category", () => {
   const now = new Date("2026-12-25T04:00:00.000Z");
@@ -123,5 +128,72 @@ test("getCoverFallbackText, computeCoverDimensions, and buildBookPatch cover han
     cover: "",
   });
   assert.equal(patchClear.cover, "");
+});
+
+test("index.html keeps #f-cover-file outside #cover-dropzone to prevent click bubbling recursion", async () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const html = await fs.readFile(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  const dropzoneMatch = html.match(/<div[^>]*id="cover-dropzone"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(dropzoneMatch, "cover-dropzone exists");
+  assert.equal(
+    dropzoneMatch[1].includes('id="f-cover-file"'),
+    false,
+    "#f-cover-file must not be nested inside #cover-dropzone"
+  );
+});
+
+test("shouldHandleCoverPaste handles document-level paste when dialog is open without hijacking rich-text input paste", () => {
+  // Screenshot paste (image only) works even when focus fell to BODY or an INPUT
+  assert.equal(
+    shouldHandleCoverPaste({ dialogOpen: true, itemTypes: ["image/png"], activeTagName: "BODY", isDropzoneFocused: false }),
+    true
+  );
+  assert.equal(
+    shouldHandleCoverPaste({ dialogOpen: true, itemTypes: ["image/png"], activeTagName: "INPUT", isDropzoneFocused: false }),
+    true
+  );
+  // Rich copy carrying both text/plain and image/png inside a text INPUT lets normal text paste win
+  assert.equal(
+    shouldHandleCoverPaste({
+      dialogOpen: true,
+      itemTypes: ["text/plain", "image/png"],
+      activeTagName: "INPUT",
+      isDropzoneFocused: false,
+    }),
+    false
+  );
+  // Unless user explicitly focused the cover dropzone
+  assert.equal(
+    shouldHandleCoverPaste({
+      dialogOpen: true,
+      itemTypes: ["text/plain", "image/png"],
+      activeTagName: "DIV",
+      isDropzoneFocused: true,
+    }),
+    true
+  );
+  // Closed dialog never intercepts paste
+  assert.equal(
+    shouldHandleCoverPaste({ dialogOpen: false, itemTypes: ["image/png"], activeTagName: "BODY", isDropzoneFocused: false }),
+    false
+  );
+});
+
+test("createCoverTaskGuard invalidates stale async image compressions across cancel/reopen", () => {
+  const guard = createCoverTaskGuard();
+  const t1 = guard.begin();
+  assert.equal(guard.isCurrent(t1), true);
+  assert.equal(guard.isBusy(), true);
+
+  guard.invalidate();
+  assert.equal(guard.isCurrent(t1), false);
+  assert.equal(guard.isBusy(), false);
+
+  const t2 = guard.begin();
+  const t3 = guard.begin();
+  assert.equal(guard.isCurrent(t2), false);
+  assert.equal(guard.isCurrent(t3), true);
+  guard.finish(t3);
+  assert.equal(guard.isBusy(), false);
 });
 
