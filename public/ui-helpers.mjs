@@ -1,0 +1,110 @@
+import { sortBooks } from "./domain.mjs";
+
+export const STATUS_LABELS = {
+  want: "想读",
+  reading: "在读",
+  completed: "已读完",
+  paused: "暂搁",
+};
+
+export const UNIT_LABELS = {
+  percent: "百分比 (%)",
+  page: "页码 (页)",
+  chapter: "章节 (章)",
+};
+
+export const PRESET_CATEGORIES = ["灵修", "神学", "传记", "研经", "护教", "教会历史"];
+
+export function escapeHtml(raw) {
+  return String(raw ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function filterAndSortBooks(
+  books,
+  { statusFilter = "all", query = "", reminderDays = 3, nowDate = new Date(), timeZone = undefined } = {}
+) {
+  const sorted = sortBooks(books || [], reminderDays, nowDate, timeZone);
+  const trimmedQuery = String(query || "").trim().toLowerCase();
+
+  return sorted.filter((book) => {
+    if (statusFilter && statusFilter !== "all" && book.status !== statusFilter) {
+      return false;
+    }
+    if (!trimmedQuery) {
+      return true;
+    }
+    const latestNote = book.logs?.[0]?.note || "";
+    const haystack = `${book.title || ""} ${book.author || ""} ${book.category || ""} ${latestNote}`.toLowerCase();
+    return haystack.includes(trimmedQuery);
+  });
+}
+
+function formatUnitValue(unit, val) {
+  if (unit === "percent") return `${val}%`;
+  if (unit === "page") return `${val} 页`;
+  return `第 ${val} 章`;
+}
+
+function formatUnitDelta(unit, delta) {
+  const sign = delta > 0 ? "+" : "";
+  if (unit === "percent") return `${sign}${delta}%`;
+  if (unit === "page") return `${sign}${delta} 页`;
+  return `${sign}${delta} 章`;
+}
+
+export function formatFootprintDelta(bookUnit, log) {
+  const effectiveUnit = log?.unit || bookUnit;
+  const { fromValue, toValue, delta } = log;
+  if (delta === 0) {
+    return `${formatUnitValue(effectiveUnit, toValue)} · 批注`;
+  }
+  return `${formatUnitValue(effectiveUnit, fromValue)} → ${formatUnitValue(effectiveUnit, toValue)} (${formatUnitDelta(effectiveUnit, delta)})`;
+}
+
+export function buildProgressPayload(rawCurrent, rawNote) {
+  const trimmedCurrent = String(rawCurrent ?? "").trim();
+  const payload = { note: String(rawNote ?? "") };
+  if (trimmedCurrent !== "") {
+    payload.current = Number(trimmedCurrent);
+  }
+  return payload;
+}
+
+export function buildBookPatch(originalBook, formValues) {
+  const unit = formValues.unit;
+  const patch = {
+    title: formValues.title,
+    author: formValues.author,
+    category: formValues.category,
+    unit,
+    ...(unit !== "percent" ? { total: Number(formValues.total) } : {}),
+  };
+  if (formValues.status && formValues.status !== originalBook?.status) {
+    patch.status = formValues.status;
+  }
+  return patch;
+}
+
+export function formatQuickStepLabel(unit, step) {
+  if (unit === "percent") return `+${step}%`;
+  if (unit === "page") return `+${step} 页`;
+  return `+${step} 章`;
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return "";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}

@@ -1,0 +1,14 @@
+{
+  "name": "reading-progress-tracker",
+  "version": "1.0.0",
+  "description": "温润书斋 · 个人属灵书籍阅读进度手账本地网页应用",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "open": "node src/server.mjs --open",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>属灵阅读手账 · 阅读进度追踪</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-title-row">
+          <span class="brand-icon" aria-hidden="true">📖</span>
+          <h1>属灵阅读手账</h1>
+        </div>
+        <div id="summary-bar" class="summary-bar" aria-live="polite">
+          正在加载书单…
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-export" type="button" class="btn btn-ghost" title="导出本地 JSON 备份文件">
+          导出备份
+        </button>
+        <button id="btn-import" type="button" class="btn btn-ghost" title="从 JSON 备份文件恢复">
+          导入备份
+        </button>
+        <input id="file-import" type="file" accept="application/json,.json" hidden />
+        <button id="btn-add-book" type="button" class="btn btn-primary">
+          + 添加书籍
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- 左栏：书单筛选与直改卡片 -->
+      <section class="left-pane" aria-label="阅读书单列表">
+        <div class="toolbar">
+          <div id="status-tabs" class="status-tabs" role="tablist" aria-label="按阅读状态筛选"></div>
+          <div class="search-box">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="搜索书名、作者或分类…"
+              aria-label="搜索书名、作者或分类"
+            />
+          </div>
+        </div>
+
+        <div id="book-list" class="book-list"></div>
+      </section>
+
+      <!-- 右栏：选中书籍详情与阅读足迹 -->
+      <aside id="detail-pane" class="right-pane" aria-label="书籍详情与阅读足迹"></aside>
+    </main>
+  </div>
+
+  <!-- 新增 / 编辑书籍弹窗 -->
+  <dialog id="book-dialog" class="book-dialog">
+    <form id="book-form" method="dialog" class="dialog-content">
+      <div class="dialog-header">
+        <h2 id="dialog-title">添加书籍</h2>
+        <button id="btn-dialog-close" type="button" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">书名 <strong class="req">*</strong></span>
+          <input id="f-title" name="title" type="text" required maxlength="160" placeholder="例如：返璞归真" />
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">作者（选填）</span>
+            <input id="f-author" name="author" type="text" maxlength="100" placeholder="例如：C.S. 路易斯" />
+          </label>
+
+          <label class="field">
+            <span class="field-label">分类标签（选填）</span>
+            <input id="f-category" name="category" type="text" maxlength="40" placeholder="例如：灵修 / 神学" />
+          </label>
+        </div>
+
+        <div id="category-presets" class="preset-chips" aria-label="常用分类快捷选择"></div>
+
+        <fieldset class="field unit-fieldset">
+          <legend class="field-label">进度计量方式（对应 Readest 底部显示）</legend>
+          <div class="unit-radios">
+            <label class="radio-pill">
+              <input type="radio" name="unit" value="percent" checked />
+              <span>百分比 (%)</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="unit" value="page" />
+              <span>页码 (页)</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="unit" value="chapter" />
+              <span>章节 (章)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="field-row">
+          <label id="total-field-wrap" class="field" hidden>
+            <span id="total-field-label" class="field-label">总页数 <strong class="req">*</strong></span>
+            <input id="f-total" name="total" type="number" min="1" step="1" placeholder="例如：240" />
+          </label>
+
+          <label id="initial-current-wrap" class="field">
+            <span id="current-field-label" class="field-label">当前已读进度 (%)</span>
+            <input id="f-current" name="current" type="number" min="0" max="100" step="0.1" value="0" />
+          </label>
+
+          <label id="edit-status-wrap" class="field" hidden>
+            <span class="field-label">阅读状态</span>
+            <select id="f-status" name="status">
+              <option value="want">想读</option>
+              <option value="reading">在读</option>
+              <option value="paused">暂搁（免未记提醒）</option>
+              <option value="completed">已读完</option>
+            </select>
+          </label>
+        </div>
+
+        <label id="start-reading-wrap" class="checkbox-field">
+          <input id="f-start-reading" name="startReading" type="checkbox" checked />
+          <span>立即列为「在读」（合上阅读器后方便随时接上）</span>
+        </label>
+
+        <label id="initial-note-wrap" class="field">
+          <span class="field-label">初始位置或一句备注（选填）</span>
+          <input id="f-note" name="note" type="text" maxlength="240" placeholder="例如：Readest 已导入 EPUB，准备从序言读起" />
+        </label>
+      </div>
+
+      <p id="dialog-error" class="form-error" hidden></p>
+
+      <div class="dialog-footer">
+        <button id="btn-dialog-cancel" type="button" class="btn btn-ghost">取消</button>
+        <button id="btn-dialog-submit" type="submit" class="btn btn-primary">保存书籍</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>
