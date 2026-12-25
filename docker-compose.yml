@@ -1,0 +1,15 @@
+services:
+  reading-tracker:
+    build: .
+    container_name: reading-tracker
+    restart: unless-stopped
+    ports:
+      - "3210:3210"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3210
+      - TZ=Asia/Shanghai
+      # 可选：取消下方注释并填写口令，即可开启访问口令保护（首次打开验证一次后记住 30 天）
+      # - ACCESS_PASSCODE=change-me
+    volumes:
+      - ./data:/app/data

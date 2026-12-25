@@ -74,6 +74,11 @@ const els = {
   fStartReading: document.getElementById("f-start-reading"),
   initialNoteWrap: document.getElementById("initial-note-wrap"),
   fNote: document.getElementById("f-note"),
+  authDialog: document.getElementById("auth-dialog"),
+  authForm: document.getElementById("auth-form"),
+  fPasscode: document.getElementById("f-passcode"),
+  authError: document.getElementById("auth-error"),
+  btnAuthSubmit: document.getElementById("btn-auth-submit"),
   toast: document.getElementById("toast"),
 };
 
@@ -87,8 +92,28 @@ function showToast(message) {
   }, 2600);
 }
 
-async function apiRequest(url, options = {}) {
+let pendingAuthPromise = null;
+let resolvePendingAuth = null;
+
+function promptAuthUnlock() {
+  if (pendingAuthPromise) {
+    return pendingAuthPromise;
+  }
+  pendingAuthPromise = new Promise((resolve) => {
+    resolvePendingAuth = resolve;
+  });
+  els.authError.hidden = true;
+  els.fPasscode.value = "";
+  if (!els.authDialog.open) {
+    els.authDialog.showModal();
+  }
+  els.fPasscode.focus();
+  return pendingAuthPromise;
+}
+
+async function apiRequest(url, options = {}, allowAuthRetry = true) {
   const res = await fetch(url, {
+    credentials: "same-origin",
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -96,6 +121,10 @@ async function apiRequest(url, options = {}) {
     },
   });
   const payload = await res.json().catch(() => ({}));
+  if (res.status === 401 && payload.authRequired && url !== "/api/auth" && allowAuthRetry) {
+    await promptAuthUnlock();
+    return apiRequest(url, options, false);
+  }
   if (!res.ok) {
     throw new Error(payload.error || `请求失败 (${res.status})`);
   }
@@ -934,6 +963,38 @@ els.fileImport.addEventListener("change", async () => {
     showToast(`成功导入 ${state.books.length} 本书籍记录`);
   } catch (err) {
     showToast(err.message || "备份文件格式无效");
+  }
+});
+
+els.authDialog.addEventListener("cancel", (e) => {
+  e.preventDefault();
+});
+
+els.authForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  els.authError.hidden = true;
+  els.btnAuthSubmit.disabled = true;
+  try {
+    await apiRequest(
+      "/api/auth",
+      {
+        method: "POST",
+        body: JSON.stringify({ passcode: els.fPasscode.value }),
+      },
+      false
+    );
+    els.authDialog.close();
+    const resolver = resolvePendingAuth;
+    pendingAuthPromise = null;
+    resolvePendingAuth = null;
+    showToast("已解锁阅读手账");
+    if (resolver) resolver();
+  } catch (err) {
+    els.authError.textContent = err.message || "访问口令不正确";
+    els.authError.hidden = false;
+    els.fPasscode.select();
+  } finally {
+    els.btnAuthSubmit.disabled = false;
   }
 });
 

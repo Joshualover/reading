@@ -171,8 +171,20 @@ body {
 }
 
 @media (max-width: 900px) {
+  .app-shell {
+    padding: 16px 14px 40px;
+  }
+
   .workspace {
     grid-template-columns: 1fr;
+  }
+
+  .right-pane {
+    position: static;
+  }
+
+  .search-box {
+    max-width: none;
   }
 }
 
@@ -887,6 +899,21 @@ select:focus {
 .cover-url-row input {
   flex: 1;
   min-width: 0;
+}
+
+.cover-url-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.auth-dialog {
+  width: min(400px, 92vw);
+}
+
+.auth-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-bottom: 13px;
 }
 
 .unit-fieldset {

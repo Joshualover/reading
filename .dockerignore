@@ -1,0 +1,10 @@
+.git
+.gitignore
+.superpowers
+.DS_Store
+node_modules
+data
+docs
+tests
+start.command
+README.md
