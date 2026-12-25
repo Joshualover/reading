@@ -1,9 +1,11 @@
 import {
+  MAX_COVER_LENGTH,
   computePercent,
   computeSummaryStats,
   formatProgressText,
   getQuickSteps,
   getReminderState,
+  validateCover,
 } from "./domain.mjs";
 import {
   PRESET_CATEGORIES,
@@ -11,10 +13,12 @@ import {
   UNIT_LABELS,
   buildBookPatch,
   buildProgressPayload,
+  computeCoverDimensions,
   filterAndSortBooks,
   formatDateTime,
   formatFootprintDelta,
   formatQuickStepLabel,
+  getCoverFallbackText,
 } from "./ui-helpers.mjs";
 
 const state = {
@@ -25,6 +29,7 @@ const state = {
   selectedBookId: null,
   expandedInlineBookId: null,
   editingBookId: null,
+  dialogCover: "",
 };
 
 const els = {
@@ -47,6 +52,11 @@ const els = {
   fAuthor: document.getElementById("f-author"),
   fCategory: document.getElementById("f-category"),
   categoryPresets: document.getElementById("category-presets"),
+  dialogCoverPreview: document.getElementById("dialog-cover-preview"),
+  coverDropzone: document.getElementById("cover-dropzone"),
+  fCoverFile: document.getElementById("f-cover-file"),
+  fCoverUrl: document.getElementById("f-cover-url"),
+  btnClearCover: document.getElementById("btn-clear-cover"),
   totalFieldWrap: document.getElementById("total-field-wrap"),
   totalFieldLabel: document.getElementById("total-field-label"),
   fTotal: document.getElementById("f-total"),
@@ -92,6 +102,71 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function populateBookCoverElement(container, title, coverSrc) {
+  container.replaceChildren();
+  const renderFallback = () => {
+    container.replaceChildren(el("div", "cover-fallback", getCoverFallbackText(title)));
+  };
+
+  let safeSrc = "";
+  try {
+    safeSrc = validateCover(coverSrc);
+  } catch {
+    safeSrc = "";
+  }
+
+  if (!safeSrc) {
+    renderFallback();
+    return container;
+  }
+
+  const img = document.createElement("img");
+  img.alt = title ? `${title} 封面` : "书籍封面";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener("error", renderFallback, { once: true });
+  img.src = safeSrc;
+  container.appendChild(img);
+  return container;
+}
+
+function createBookCoverNode(title, coverSrc, sizeClass = "cover-sm") {
+  const box = el("div", `book-cover ${sizeClass}`);
+  return populateBookCoverElement(box, title, coverSrc);
+}
+
+async function compressImageBlobToDataUrl(blob) {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("无法读取该图片文件"));
+      image.src = objectUrl;
+    });
+
+    const { width, height } = computeCoverDimensions(img.naturalWidth, img.naturalHeight, 280, 400);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#faf6ef";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    let dataUrl = canvas.toDataURL("image/webp", 0.82);
+    if (!dataUrl.startsWith("data:image/webp") || dataUrl.length > MAX_COVER_LENGTH) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    }
+    if (dataUrl.length > MAX_COVER_LENGTH) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.62);
+    }
+    return validateCover(dataUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function ensureValidSelection(visibleBooks) {
@@ -223,6 +298,11 @@ function renderBookList(visibleBooks) {
       renderAll();
     });
 
+    const mainLayout = el("div", "card-main-layout");
+    mainLayout.appendChild(createBookCoverNode(book.title, book.cover, "cover-sm"));
+
+    const bodyCol = el("div", "card-body-col");
+
     // Top row
     const top = el("div", "card-top");
     const titleWrap = el("div");
@@ -240,7 +320,7 @@ function renderBookList(visibleBooks) {
     badges.appendChild(el("span", `badge badge-status-${book.status}`, STATUS_LABELS[book.status]));
 
     top.append(titleWrap, badges);
-    card.appendChild(top);
+    bodyCol.appendChild(top);
 
     // Progress bar
     const pct = computePercent(book.current, book.total);
@@ -255,12 +335,12 @@ function renderBookList(visibleBooks) {
     fill.style.width = `${pct}%`;
     track.appendChild(fill);
     progRow.append(labels, track);
-    card.appendChild(progRow);
+    bodyCol.appendChild(progRow);
 
     // Latest note snippet
     const latestNote = book.logs?.[0]?.note;
     if (latestNote) {
-      card.appendChild(el("div", "latest-note", `“${latestNote}”`));
+      bodyCol.appendChild(el("div", "latest-note", `“${latestNote}”`));
     }
 
     // Inline 1-second actions
@@ -294,7 +374,9 @@ function renderBookList(visibleBooks) {
       actions.appendChild(doneBtn);
     }
 
-    card.appendChild(actions);
+    bodyCol.appendChild(actions);
+    mainLayout.appendChild(bodyCol);
+    card.appendChild(mainLayout);
 
     // Expanded inline form right inside the card
     if (state.expandedInlineBookId === book.id) {
@@ -346,16 +428,19 @@ function renderDetailPane() {
 
   // Header
   const header = el("div", "detail-header");
+  const headerLeft = el("div", "detail-header-left");
+  headerLeft.appendChild(createBookCoverNode(book.title, book.cover, "cover-lg"));
   const info = el("div");
   info.appendChild(el("div", "detail-title", `《${book.title}》`));
   const metaLine = [book.author, book.category, UNIT_LABELS[book.unit]].filter(Boolean).join(" · ");
   info.appendChild(el("div", "book-meta", metaLine));
+  headerLeft.appendChild(info);
 
   const badgeWrap = el("div", "card-badges");
   const remBadge = buildReminderBadge(book);
   if (remBadge) badgeWrap.appendChild(remBadge);
   badgeWrap.appendChild(el("span", `badge badge-status-${book.status}`, STATUS_LABELS[book.status]));
-  header.append(info, badgeWrap);
+  header.append(headerLeft, badgeWrap);
   card.appendChild(header);
 
   // Metadata actions
@@ -542,8 +627,35 @@ function syncDialogUnitFields() {
   }
 }
 
+function syncDialogCoverPreview() {
+  populateBookCoverElement(els.dialogCoverPreview, els.fTitle.value, state.dialogCover);
+  els.btnClearCover.hidden = !state.dialogCover;
+  if (state.dialogCover.startsWith("data:image/")) {
+    els.fCoverUrl.placeholder = "已设置本地图片封面（粘贴链接可替换）";
+  } else {
+    els.fCoverUrl.placeholder = "或粘贴 https:// 封面图片链接…";
+  }
+}
+
+async function applyCoverImageFile(file, sourceLabel = "已选入并压缩封面图片") {
+  if (!file || !file.type.startsWith("image/")) {
+    showToast("请选择有效的图片文件");
+    return;
+  }
+  try {
+    const compressed = await compressImageBlobToDataUrl(file);
+    state.dialogCover = compressed;
+    els.fCoverUrl.value = "";
+    syncDialogCoverPreview();
+    showToast(sourceLabel);
+  } catch (err) {
+    showToast(err.message || "封面处理失败");
+  }
+}
+
 function openAddDialog() {
   state.editingBookId = null;
+  state.dialogCover = "";
   els.dialogTitle.textContent = "添加书籍";
   els.form.reset();
   els.fCurrent.value = "0";
@@ -554,17 +666,20 @@ function openAddDialog() {
   els.editStatusWrap.hidden = true;
   els.dialogError.hidden = true;
   syncDialogUnitFields();
+  syncDialogCoverPreview();
   els.dialog.showModal();
   els.fTitle.focus();
 }
 
 function openEditDialog(book) {
   state.editingBookId = book.id;
+  state.dialogCover = book.cover || "";
   els.dialogTitle.textContent = "编辑书籍信息";
   els.form.reset();
   els.fTitle.value = book.title;
   els.fAuthor.value = book.author || "";
   els.fCategory.value = book.category || "";
+  els.fCoverUrl.value = /^https?:\/\//i.test(state.dialogCover) ? state.dialogCover : "";
   const radio = els.form.querySelector(`input[name="unit"][value="${book.unit}"]`);
   if (radio) radio.checked = true;
   if (book.unit !== "percent") {
@@ -577,6 +692,7 @@ function openEditDialog(book) {
   els.editStatusWrap.hidden = false;
   els.dialogError.hidden = true;
   syncDialogUnitFields();
+  syncDialogCoverPreview();
   els.dialog.showModal();
   els.fTitle.focus();
 }
@@ -601,18 +717,79 @@ els.btnAddBook.addEventListener("click", openAddDialog);
 els.btnDialogClose.addEventListener("click", () => els.dialog.close());
 els.btnDialogCancel.addEventListener("click", () => els.dialog.close());
 
+els.fTitle.addEventListener("input", () => {
+  if (!state.dialogCover) syncDialogCoverPreview();
+});
+
+els.coverDropzone.addEventListener("click", () => els.fCoverFile.click());
+els.coverDropzone.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    els.fCoverFile.click();
+  }
+});
+
+els.fCoverFile.addEventListener("change", () => {
+  const file = els.fCoverFile.files?.[0];
+  if (file) applyCoverImageFile(file);
+  els.fCoverFile.value = "";
+});
+
+els.coverDropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  els.coverDropzone.classList.add("dragover");
+});
+els.coverDropzone.addEventListener("dragleave", () => {
+  els.coverDropzone.classList.remove("dragover");
+});
+els.coverDropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  els.coverDropzone.classList.remove("dragover");
+  const file = e.dataTransfer?.files?.[0];
+  if (file) applyCoverImageFile(file, "已拖入并压缩封面图片");
+});
+
+els.dialog.addEventListener("paste", (e) => {
+  const items = Array.from(e.clipboardData?.items || []);
+  const imgItem = items.find((item) => item.type.startsWith("image/"));
+  if (!imgItem) return;
+  const file = imgItem.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  applyCoverImageFile(file, "已从剪贴板粘贴封面图片");
+});
+
+els.fCoverUrl.addEventListener("input", () => {
+  const urlVal = els.fCoverUrl.value.trim();
+  if (urlVal) {
+    state.dialogCover = urlVal;
+  } else if (!state.dialogCover.startsWith("data:image/")) {
+    state.dialogCover = "";
+  }
+  syncDialogCoverPreview();
+});
+
+els.btnClearCover.addEventListener("click", () => {
+  state.dialogCover = "";
+  els.fCoverUrl.value = "";
+  els.fCoverFile.value = "";
+  syncDialogCoverPreview();
+});
+
 els.form.addEventListener("submit", async (e) => {
   e.preventDefault();
   els.dialogError.hidden = true;
   const unit = getSelectedDialogUnit();
 
   try {
+    const validatedCover = validateCover(state.dialogCover);
     if (state.editingBookId) {
       const originalBook = state.books.find((b) => b.id === state.editingBookId);
       const patch = buildBookPatch(originalBook, {
         title: els.fTitle.value,
         author: els.fAuthor.value,
         category: els.fCategory.value,
+        cover: validatedCover,
         unit,
         total: els.fTotal.value,
         status: els.fStatus.value,
@@ -630,6 +807,7 @@ els.form.addEventListener("submit", async (e) => {
         title: els.fTitle.value,
         author: els.fAuthor.value,
         category: els.fCategory.value,
+        cover: validatedCover,
         unit,
         ...(unit !== "percent" ? { total: Number(els.fTotal.value) } : {}),
         current: els.fCurrent.value === "" ? 0 : Number(els.fCurrent.value),

@@ -264,11 +264,91 @@ select:focus {
   box-shadow: 0 4px 16px rgba(124, 92, 62, 0.11);
 }
 
+.card-main-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.card-body-col {
+  flex: 1;
+  min-width: 0;
+}
+
 .card-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
+}
+
+/* Tactile Book Covers */
+.book-cover {
+  flex-shrink: 0;
+  border-radius: 3px 7px 7px 3px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #efe5d6 0%, #dfd0ba 100%);
+  border: 1px solid #d5c5ae;
+  box-shadow:
+    inset 3px 0 5px rgba(255, 255, 255, 0.35),
+    -1px 0 0 rgba(92, 67, 44, 0.14),
+    0 3px 8px rgba(74, 55, 36, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.book-cover.cover-sm {
+  width: 54px;
+  height: 76px;
+}
+
+.book-cover.cover-md {
+  width: 64px;
+  height: 90px;
+}
+
+.book-cover.cover-lg {
+  width: 72px;
+  height: 102px;
+}
+
+.book-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cover-fallback {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  color: #5c432c;
+  letter-spacing: 0.06em;
+  text-align: center;
+  padding: 4px;
+  line-height: 1.2;
+  user-select: none;
+  border: 1px solid rgba(124, 92, 62, 0.18);
+  border-radius: 3px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover-sm .cover-fallback {
+  font-size: 0.86rem;
+}
+
+.cover-md .cover-fallback {
+  font-size: 0.96rem;
+}
+
+.cover-lg .cover-fallback {
+  font-size: 1.05rem;
 }
 
 .book-title {
@@ -498,9 +578,16 @@ select:focus {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
-  padding-bottom: 13px;
+  gap: 12px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.detail-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
 }
 
 .detail-title {
@@ -743,6 +830,63 @@ select:focus {
 .preset-chip:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* Dialog Cover Picker */
+.cover-picker {
+  display: flex;
+  align-items: stretch;
+  gap: 13px;
+}
+
+.cover-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cover-dropzone {
+  flex: 1;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-quote);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cover-dropzone:hover,
+.cover-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.cover-dropzone kbd {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.75rem;
+  font-family: inherit;
+}
+
+.cover-url-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.cover-url-row input {
+  flex: 1;
+  min-width: 0;
 }
 
 .unit-fieldset {

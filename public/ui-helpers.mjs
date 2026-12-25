@@ -84,10 +84,33 @@ export function buildBookPatch(originalBook, formValues) {
     unit,
     ...(unit !== "percent" ? { total: Number(formValues.total) } : {}),
   };
+  if (formValues.cover !== undefined) {
+    patch.cover = formValues.cover;
+  }
   if (formValues.status && formValues.status !== originalBook?.status) {
     patch.status = formValues.status;
   }
   return patch;
+}
+
+export function getCoverFallbackText(title) {
+  const cleaned = String(title ?? "")
+    .trim()
+    .replace(/^[\s《》「」『』"'“”‘’（()）[\]【】·\-:：]+/u, "")
+    .replace(/[\s《》「」『』"'“”‘’（()）[\]【】·\-:：]+$/u, "");
+  const chars = Array.from(cleaned).slice(0, 2).join("");
+  return chars || "书";
+}
+
+export function computeCoverDimensions(srcWidth, srcHeight, maxWidth = 280, maxHeight = 400) {
+  if (!Number.isFinite(srcWidth) || !Number.isFinite(srcHeight) || srcWidth <= 0 || srcHeight <= 0) {
+    return { width: maxWidth, height: maxHeight };
+  }
+  const scale = Math.min(1, maxWidth / srcWidth, maxHeight / srcHeight);
+  return {
+    width: Math.max(1, Math.round(srcWidth * scale)),
+    height: Math.max(1, Math.round(srcHeight * scale)),
+  };
 }
 
 export function formatQuickStepLabel(unit, step) {

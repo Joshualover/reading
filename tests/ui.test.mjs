@@ -7,6 +7,8 @@ import {
   formatQuickStepLabel,
   buildProgressPayload,
   buildBookPatch,
+  getCoverFallbackText,
+  computeCoverDimensions,
   escapeHtml,
 } from "../public/ui-helpers.mjs";
 
@@ -98,5 +100,28 @@ test("buildProgressPayload omits blank current input, and buildBookPatch omits u
     formatFootprintDelta("percent", { unit: "page", fromValue: 0, toValue: 150, delta: 150 }),
     "0 页 → 150 页 (+150 页)"
   );
+});
+
+test("getCoverFallbackText, computeCoverDimensions, and buildBookPatch cover handling work as expected", () => {
+  assert.equal(getCoverFallbackText("《返璞归真》"), "返璞");
+  assert.equal(getCoverFallbackText("  圣洁 "), "圣洁");
+  assert.equal(getCoverFallbackText("A"), "A");
+  assert.equal(getCoverFallbackText("《》"), "书");
+
+  // Large image scales down preserving aspect ratio within 280x400
+  assert.deepEqual(computeCoverDimensions(600, 900, 280, 400), { width: 267, height: 400 });
+  // Small image is not upscaled
+  assert.deepEqual(computeCoverDimensions(120, 180, 280, 400), { width: 120, height: 180 });
+
+  const original = { id: "1", title: "圣洁", unit: "percent", total: 100, status: "reading", cover: "https://a.com/1.jpg" };
+  const patchClear = buildBookPatch(original, {
+    title: "圣洁",
+    author: "",
+    category: "",
+    unit: "percent",
+    status: "reading",
+    cover: "",
+  });
+  assert.equal(patchClear.cover, "");
 });
 
