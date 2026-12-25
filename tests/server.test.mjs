@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createStore } from "../src/store.mjs";
-import { createAppServer } from "../src/server.mjs";
+import { createAppServer, gracefulCloseServer } from "../src/server.mjs";
 
 async function startTestServer(options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reading-srv-"));
@@ -158,6 +158,13 @@ test("optional ACCESS_PASSCODE protects API routes while keeping /api/health and
   });
   assert.equal(unauthPost.status, 401);
 
+  const unauthImport = await fetch(`${srv.baseUrl}/api/data/import`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, books: [] }),
+  });
+  assert.equal(unauthImport.status, 401);
+
   // Wrong passcodes of different lengths or Unicode return 401 cleanly (no timingSafeEqual RangeError 500)
   for (const wrong of ["", "short", "a-much-longer-incorrect-passcode-value", "中文错误口令"]) {
     const badAuth = await fetch(`${srv.baseUrl}/api/auth`, {
@@ -193,4 +200,24 @@ test("optional ACCESS_PASSCODE protects API routes while keeping /api/health and
     headers: { "X-Access-Passcode": "quiet-study-2026" },
   });
   assert.equal(headerGet.status, 200);
+});
+
+test("gracefulCloseServer closes idle keep-alive sockets immediately without waiting for fallback timeout", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "reading-close-"));
+  const publicDir = path.join(dir, "public");
+  await fs.mkdir(publicDir);
+  const store = createStore(path.join(dir, "reading-data.json"));
+  const server = createAppServer({ store, publicDir });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+
+  // Open an HTTP/1.1 keep-alive connection via fetch
+  const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+  assert.equal(res.status, 200);
+  await res.json();
+
+  const start = Date.now();
+  await gracefulCloseServer(server, 3000);
+  const elapsed = Date.now() - start;
+  assert.ok(elapsed < 500, `Expected fast shutdown (<500ms), took ${elapsed}ms`);
 });

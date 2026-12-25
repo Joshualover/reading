@@ -34,5 +34,10 @@ test("frontend includes #auth-dialog unlock modal and mobile static positioning 
   assert.match(html, /<dialog[^>]*id="auth-dialog"/);
 
   const css = await fs.readFile(path.join(projectRoot, "public", "styles.css"), "utf8");
-  assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*\.right-pane\s*\{[\s\S]*position:\s*static/);
+  const stickyIdx = css.lastIndexOf("position: sticky");
+  const mobileMediaIdx = css.lastIndexOf("@media (max-width: 900px)");
+  assert.ok(stickyIdx !== -1 && mobileMediaIdx > stickyIdx, "@media (max-width: 900px) must appear after base .right-pane sticky rule");
+  const tailCss = css.slice(mobileMediaIdx);
+  assert.match(tailCss, /\.right-pane\s*\{[\s\S]*position:\s*static/);
+  assert.match(tailCss, /\.search-box\s*\{[\s\S]*max-width:\s*none/);
 });

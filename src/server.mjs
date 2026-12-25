@@ -235,6 +235,28 @@ export function createAppServer({ store, publicDir, passcode = "" }) {
   });
 }
 
+export function gracefulCloseServer(server, fallbackMs = 3000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      server.closeAllConnections?.();
+      finish();
+    }, fallbackMs);
+    timer.unref?.();
+
+    server.close(() => {
+      clearTimeout(timer);
+      finish();
+    });
+    server.closeIdleConnections?.();
+  });
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -251,12 +273,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const store = createStore(dataPath);
   const server = createAppServer({ store, publicDir, passcode });
 
-  const shutdown = (signal) => {
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`\n收到 ${signal}，正在安全关闭阅读手账服务...`);
-    server.close(() => {
-      process.exit(0);
-    });
-    setTimeout(() => process.exit(0), 3000).unref();
+    await gracefulCloseServer(server, 3000);
+    process.exit(0);
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));

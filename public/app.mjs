@@ -819,7 +819,7 @@ document.addEventListener("paste", (e) => {
   const activeEl = document.activeElement;
   if (
     !shouldHandleCoverPaste({
-      dialogOpen: els.dialog.open,
+      dialogOpen: els.dialog.open && !els.authDialog.open,
       itemTypes,
       activeTagName: activeEl?.tagName || "",
       isDropzoneFocused: activeEl === els.coverDropzone,

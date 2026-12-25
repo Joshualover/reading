@@ -170,24 +170,6 @@ body {
   align-items: start;
 }
 
-@media (max-width: 900px) {
-  .app-shell {
-    padding: 16px 14px 40px;
-  }
-
-  .workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .right-pane {
-    position: static;
-  }
-
-  .search-box {
-    max-width: none;
-  }
-}
-
 /* Left Toolbar */
 .toolbar {
   display: flex;
@@ -984,4 +966,23 @@ select:focus {
   font-size: 0.86rem;
   box-shadow: var(--shadow-md);
   z-index: 100;
+}
+
+/* Mobile / Narrow Tablet Layout Overrides (placed after base rules for cascade priority) */
+@media (max-width: 900px) {
+  .app-shell {
+    padding: 16px 14px 40px;
+  }
+
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .right-pane {
+    position: static;
+  }
+
+  .search-box {
+    max-width: none;
+  }
 }
