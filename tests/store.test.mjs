@@ -157,3 +157,33 @@ test("importData sorts chronological logs newest-first and updateBook sets start
   await assert.rejects(() => store.recordProgress(wish.id, { current: "   " }), ValidationError);
 });
 
+test("store persists, updates, clears, imports, and backfills book cover while rejecting unsafe cover URLs", async () => {
+  const { store, filePath } = await makeTempStore();
+  const dataUrl =
+    "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+  const created = await store.addBook({
+    title: "返璞归真",
+    unit: "percent",
+    cover: dataUrl,
+  });
+  assert.equal(created.cover, dataUrl);
+
+  // Partial update without cover keeps existing cover
+  const kept = await store.updateBook(created.id, { author: "C.S. 路易斯" });
+  assert.equal(kept.cover, dataUrl);
+
+  // Explicit empty cover clears it
+  const cleared = await store.updateBook(created.id, { cover: "" });
+  assert.equal(cleared.cover, "");
+
+  // Reject unsafe cover protocol
+  await assert.rejects(() => store.updateBook(created.id, { cover: "javascript:alert(1)" }), ValidationError);
+
+  // Legacy disk file without cover property defaults cleanly to ""
+  const raw = JSON.parse(await fs.readFile(filePath, "utf8"));
+  delete raw.books[0].cover;
+  await fs.writeFile(filePath, JSON.stringify(raw));
+  const reloaded = await store.getData();
+  assert.equal(reloaded.books[0].cover, "");
+});
+

@@ -95,4 +95,25 @@ test("REST API lifecycle: create, patch, progress, delete log, delete book, impo
   assert.equal(delBookRes.status, 200);
   const afterDel = await (await fetch(`${srv.baseUrl}/api/data`)).json();
   assert.equal(afterDel.books.length, 0);
+
+  // Multi-cover backup payload > 1MB (e.g. ~1.4MB) imports cleanly under 8MB cap
+  const sampleCover = `data:image/jpeg;base64,${"A".repeat(300 * 1024)}`;
+  const multiBooks = Array.from({ length: 5 }, (_, idx) => ({
+    id: `b-${idx}`,
+    title: `属灵书籍 ${idx + 1}`,
+    unit: "percent",
+    total: 100,
+    current: 20,
+    status: "reading",
+    cover: sampleCover,
+    createdAt: "2026-12-25T08:00:00.000Z",
+    updatedAt: "2026-12-25T08:00:00.000Z",
+    logs: [],
+  }));
+  const largeImportRes = await fetch(`${srv.baseUrl}/api/data/import`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, settings: { reminderDays: 3 }, books: multiBooks }),
+  });
+  assert.equal(largeImportRes.status, 200);
 });

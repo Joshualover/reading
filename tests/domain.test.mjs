@@ -11,6 +11,8 @@ import {
   computeSummaryStats,
   getQuickSteps,
   formatProgressText,
+  MAX_COVER_LENGTH,
+  validateCover,
 } from "../public/domain.mjs";
 
 test("UNITS and STATUSES export expected constants", () => {
@@ -117,5 +119,17 @@ test("getReminderState uses startedAt before createdAt when a wishlist book star
     days: 0,
     label: "今日已记",
   });
+});
+
+test("validateCover accepts empty, http(s), and safe image data URLs while rejecting unsafe protocols or >512KB strings", () => {
+  assert.equal(validateCover(undefined), "");
+  assert.equal(validateCover("   "), "");
+  assert.equal(validateCover("https://example.com/cover.jpg"), "https://example.com/cover.jpg");
+  const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  assert.equal(validateCover(tinyPng), tinyPng);
+
+  assert.throws(() => validateCover("javascript:alert(1)"), RangeError);
+  assert.throws(() => validateCover("data:text/html;base64,PHNjcmlwdD4="), RangeError);
+  assert.throws(() => validateCover(`data:image/jpeg;base64,${"A".repeat(MAX_COVER_LENGTH)}`), RangeError);
 });
 

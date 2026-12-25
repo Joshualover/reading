@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStore, ValidationError, NotFoundError } from "./store.mjs";
 
-const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MB
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -29,7 +29,7 @@ function sendJson(res, statusCode, payload) {
 
 class PayloadTooLargeError extends Error {
   constructor() {
-    super("请求数据超过 1MB 上限");
+    super("请求数据超过 8MB 上限");
     this.statusCode = 413;
   }
 }

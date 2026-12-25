@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { UNITS, STATUSES, normalizeProgress, computePercent } from "../public/domain.mjs";
+import { UNITS, STATUSES, normalizeProgress, computePercent, validateCover } from "../public/domain.mjs";
 
 export class ValidationError extends Error {
   constructor(message) {
@@ -50,6 +50,14 @@ function validateTotal(unit, rawTotal) {
 function normalizeSafeProgress(unit, rawValue, total) {
   try {
     return normalizeProgress(unit, rawValue, total);
+  } catch (err) {
+    throw new ValidationError(err.message);
+  }
+}
+
+function validateSafeCover(rawCover) {
+  try {
+    return validateCover(rawCover);
   } catch (err) {
     throw new ValidationError(err.message);
   }
@@ -174,6 +182,7 @@ function sanitizeImportedData(payload) {
       title,
       author: typeof raw.author === "string" ? raw.author.trim() : "",
       category: typeof raw.category === "string" ? raw.category.trim() : "",
+      cover: validateSafeCover(raw.cover),
       unit,
       total,
       current,
@@ -225,7 +234,12 @@ export function createStore(filePath) {
         settings: {
           reminderDays: parsed?.settings?.reminderDays ?? 3,
         },
-        books: Array.isArray(parsed?.books) ? parsed.books : [],
+        books: Array.isArray(parsed?.books)
+          ? parsed.books.map((b) => ({
+              ...b,
+              cover: typeof b?.cover === "string" ? b.cover : "",
+            }))
+          : [],
       };
     } catch (err) {
       if (err.code === "ENOENT") {
@@ -292,6 +306,7 @@ export function createStore(filePath) {
           title,
           author: typeof input?.author === "string" ? input.author.trim() : "",
           category: typeof input?.category === "string" ? input.category.trim() : "",
+          cover: validateSafeCover(input?.cover),
           unit,
           total,
           current,
@@ -331,6 +346,11 @@ export function createStore(filePath) {
         }
         if (patch?.category !== undefined) {
           book.category = typeof patch.category === "string" ? patch.category.trim() : "";
+        }
+        if (patch?.cover !== undefined) {
+          book.cover = validateSafeCover(patch.cover);
+        } else if (book.cover === undefined) {
+          book.cover = "";
         }
 
         const nextUnit = patch?.unit !== undefined ? patch.unit : book.unit;

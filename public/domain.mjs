@@ -191,3 +191,39 @@ export function formatProgressText(book) {
   }
   return `第 ${book.current} / ${book.total} 章 (${pct}%)`;
 }
+
+export const MAX_COVER_LENGTH = 512 * 1024;
+
+const DATA_IMAGE_RE = /^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+
+export function validateCover(raw) {
+  if (raw === undefined || raw === null) {
+    return "";
+  }
+  if (typeof raw !== "string") {
+    throw new RangeError("封面格式无效");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (trimmed.length > MAX_COVER_LENGTH) {
+    throw new RangeError("封面图片数据过大，请控制在 512KB 以内");
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new RangeError("封面图片链接格式无效");
+    }
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || /\s/.test(trimmed)) {
+      throw new RangeError("封面图片链接仅支持 http 或 https 协议");
+    }
+    return trimmed;
+  }
+  if (DATA_IMAGE_RE.test(trimmed)) {
+    return trimmed.replace(/\s+/g, "");
+  }
+  throw new RangeError("封面仅支持 http(s) 图片链接或常见图片格式（JPG/PNG/WebP/GIF）");
+}
